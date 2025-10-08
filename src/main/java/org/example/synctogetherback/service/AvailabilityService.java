@@ -1,5 +1,9 @@
 package org.example.synctogetherback.service;
 
+import jakarta.transaction.Transactional;
+import lombok.extern.slf4j.Slf4j;
+import org.example.synctogetherback.dto.AvailabilityHeatmapDto;
+import org.example.synctogetherback.dto.AvailabilityHeatmapResponse;
 import org.example.synctogetherback.dto.AvailabilitySlotDto;
 import org.example.synctogetherback.dto.OverlapResult;
 import org.example.synctogetherback.model.AvailabilitySlot;
@@ -10,9 +14,12 @@ import org.example.synctogetherback.repo.MemberRepository;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
 
+@Slf4j
 @Service
 public class AvailabilityService {
     private final AvailabilitySlotRepository slotRepo;
@@ -23,18 +30,38 @@ public class AvailabilityService {
         this.memberRepo = memberRepo;
     }
 
+    public List<AvailabilitySlot> getByMember(Member member) {
+        return slotRepo.findByMemberOrderByStartUtcAsc(member);
+    }
+
+    @Transactional
     public void submit(Member member, List<AvailabilitySlotDto> slots) {
+        var cleaned = new ArrayList<AvailabilitySlotDto>();
+        for (var dto : slots) {
+            if (dto == null || dto.start == null || dto.end == null) continue;
+            Instant st = dto.start.toInstant();
+            Instant en = dto.end.toInstant();
+            if (en.isAfter(st)) cleaned.add(dto);
+        }
+        cleaned.sort(Comparator.comparing(a -> a.start));
+
+        // 기존 것 싹 지우고
         slotRepo.deleteByMember(member);
-        for (AvailabilitySlotDto dto : slots) {
-            AvailabilitySlot s = new AvailabilitySlot();
-            s.setMember(member);
-            s.setStartUtc(dto.start.toInstant());
-            s.setEndUtc(dto.end.toInstant());
-            if (!s.getEndUtc().isAfter(s.getStartUtc())) {
+
+        // 다시 저장
+        for (var dto : cleaned) {
+            Instant st = dto.start.toInstant();
+            Instant en = dto.end.toInstant();
+            if (!en.isAfter(st)) {
                 throw new IllegalArgumentException("end는 start보다 뒤여야 합니다.");
             }
+            var s = new AvailabilitySlot();
+            s.setMember(member);
+            s.setStartUtc(st);
+            s.setEndUtc(en);
             slotRepo.save(s);
         }
+
     }
 
     public OverlapResult computeOverlap(GroupRoom group) {
@@ -78,6 +105,53 @@ public class AvailabilityService {
         // Suggest place
         result.suggestedPlace = suggestPlace(members);
         return result;
+    }
+
+    public AvailabilityHeatmapResponse getHeatmap(GroupRoom group) {
+        var members = memberRepo.findByGroupRoom(group);
+        var res = new AvailabilityHeatmapResponse();
+        res.totalParticipants = members.size();
+        if (members.isEmpty()) return res;
+
+        var slots = slotRepo.findByMemberIn(members);
+        ZoneId ZONE = ZoneId.of("Asia/Seoul"); // 필요에 따라 바꿔도 됨
+
+        for (AvailabilitySlot s : slots) {
+            ZonedDateTime cur = s.getStartUtc().atZone(ZONE);
+            ZonedDateTime end = s.getEndUtc().atZone(ZONE);
+            while (cur.isBefore(end)) {
+                String dateKey = String.format("%04d-%02d-%02d", cur.getYear(), cur.getMonthValue(), cur.getDayOfMonth());
+                int hour = cur.getHour();
+                res.counts.computeIfAbsent(dateKey, k -> new HashMap<>())
+                        .merge(hour, 1, Integer::sum);
+                cur = cur.plusHours(1);
+            }
+        }
+        return res;
+    }
+
+    public AvailabilityHeatmapDto buildHeatmap(GroupRoom group, ZoneId zone) {
+        var dto = new AvailabilityHeatmapDto();
+        var members = memberRepo.findByGroupRoom(group);
+        dto.totalParticipants = members.size();
+
+        for (Member m : members) {
+            var slots = slotRepo.findByMember(m);
+            for (AvailabilitySlot s : slots) {
+                ZonedDateTime zStart = s.getStartUtc().atZone(ZoneId.of("UTC")).withZoneSameInstant(zone);
+                ZonedDateTime zEnd   = s.getEndUtc().atZone(ZoneId.of("UTC")).withZoneSameInstant(zone);
+
+                // end는 보통 exclusive로 처리, 1시간 단위로 카운팅
+                for (ZonedDateTime t = zStart; t.isBefore(zEnd); t = t.plusHours(1)) {
+                    String dateKey = t.toLocalDate().toString(); // YYYY-MM-DD
+                    int hour = t.getHour();
+                    dto.heatmap
+                            .computeIfAbsent(dateKey, k -> new java.util.HashMap<>())
+                            .merge(hour, 1, Integer::sum);
+                }
+            }
+        }
+        return dto;
     }
 
     private String suggestPlace(List<Member> members) {

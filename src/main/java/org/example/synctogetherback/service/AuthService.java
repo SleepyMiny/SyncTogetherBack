@@ -28,6 +28,7 @@ public class AuthService {
     }
 
     public CreateGroupResponse createGroup(CreateGroupRequest req) {
+        validateDeadlineIsFromTomorrow(req.responseDeadline);
         GroupRoom g = new GroupRoom();
         g.setName(req.name);
         g.setReason(req.reason);
@@ -99,6 +100,7 @@ public class AuthService {
     } // <-- 빠졌던 닫는 중괄호 추가
 
     public CreateGroupOnlyResponse createGroupOnly(CreateGroupOnlyRequest req) {
+        validateDeadlineIsFromTomorrow(req.responseDeadline);
         GroupRoom g = new GroupRoom();
         g.setName(req.name);
         g.setReason(req.reason);
@@ -139,4 +141,43 @@ public class AuthService {
         res.token = issueToken(g.getId(), m.getId());
         return res;
     }
+
+    private void validateDeadlineIsFromTomorrow(java.time.OffsetDateTime deadline) {
+        java.time.ZoneId KST = java.time.ZoneId.of("Asia/Seoul");
+        java.time.LocalDate kstDeadlineDate = deadline.atZoneSameInstant(KST).toLocalDate();
+        java.time.LocalDate minDate = java.time.LocalDate.now(KST).plusDays(1);
+        if (kstDeadlineDate.isBefore(minDate)) {
+            throw new IllegalArgumentException("응답기한은 '내일'부터 설정할 수 있습니다.");
+        }
+    }
+
+    public AuthResponse loginMember(Long groupId, Long memberId, String password) {
+        Member m = memberRepo.findById(memberId)
+                .filter(mm -> mm.getGroupRoom().getId().equals(groupId))
+                .orElseThrow(() -> new IllegalArgumentException("멤버를 찾을 수 없습니다."));
+        if (!encoder.matches(password, m.getPasswordHash())) {
+            throw new IllegalArgumentException("비밀번호가 올바르지 않습니다.");
+        }
+        AuthResponse res = new AuthResponse();
+        res.groupId = groupId;
+        res.memberId = memberId;
+        res.token = issueToken(groupId, memberId);
+        return res;
+    }
+
+    public Member updateMember(Member target, UpdateMemberRequest req) {
+        if (req.nickname != null && !req.nickname.isBlank()) target.setNickname(req.nickname);
+        if (req.departureText != null) target.setDepartureText(req.departureText);
+        if (req.departureLat != null)  target.setDepartureLat(req.departureLat);
+        if (req.departureLng != null)  target.setDepartureLng(req.departureLng);
+        if (req.preferredAreaText != null) target.setPreferredAreaText(req.preferredAreaText);
+        if (req.preferredAreaLat != null)  target.setPreferredAreaLat(req.preferredAreaLat);
+        if (req.preferredAreaLng != null)  target.setPreferredAreaLng(req.preferredAreaLng);
+
+        if (req.newPassword != null && !req.newPassword.isBlank()) {
+            target.setPasswordHash(encoder.encode(req.newPassword));
+        }
+        return memberRepo.save(target);
+    }
+
 }

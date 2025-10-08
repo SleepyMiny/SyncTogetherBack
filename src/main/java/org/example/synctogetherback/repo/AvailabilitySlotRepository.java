@@ -8,5 +8,9 @@ import java.util.List;
 
 public interface AvailabilitySlotRepository extends JpaRepository<AvailabilitySlot, Long> {
     List<AvailabilitySlot> findByMember(Member member);
+    List<AvailabilitySlot> findByMemberOrderByStartUtcAsc(Member member);
     void deleteByMember(Member member);
+    List<AvailabilitySlot> findByMemberIn(List<Member> members);
+
+
 }

@@ -7,4 +7,6 @@ import java.util.List;
 public class SubmitAvailabilityRequest {
     @NotNull @Size(min = 1)
     public List<AvailabilitySlotDto> slots;
+
+
 }

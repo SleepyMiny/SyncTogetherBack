@@ -113,6 +113,11 @@ public class GroupController {
             mm.put("role", m.getRole());
             mm.put("departureText", m.getDepartureText());
             mm.put("preferredAreaText", m.getPreferredAreaText());
+
+            mm.put("departureLat", m.getDepartureLat());
+            mm.put("departureLng", m.getDepartureLng());
+            mm.put("preferredAreaLat", m.getPreferredAreaLat());
+            mm.put("preferredAreaLng", m.getPreferredAreaLng());
             return mm;
         }).toList());
     }

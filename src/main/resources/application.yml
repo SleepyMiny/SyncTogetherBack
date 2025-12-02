@@ -1,5 +1,7 @@
 server:
   port: 8080
+  forward-headers-strategy: native   # ← Nginx/X-Forwarded-* 신뢰
+
 
 spring:
   datasource:

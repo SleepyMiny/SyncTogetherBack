@@ -13,4 +13,5 @@ public class JoinGroupRequest {
     public String preferredAreaText;
     public Double preferredAreaLat;
     public Double preferredAreaLng;
+    public String role; // "LEADER" / "MEMBER"
 }
